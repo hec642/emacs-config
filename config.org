@@ -3631,6 +3631,10 @@ saving to the file itself without creating backup files.
   :config
   (auto-save-visited-mode 1)
 
+  ;; chmod +x files that start with #! when they are saved
+  (add-hook 'after-save-hook
+            #'executable-make-buffer-file-executable-if-script-p)
+
   (defun my-rename-current-buffer-file ()
     "Rename current buffer and file it is visiting."
     (interactive)
