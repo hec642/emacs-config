@@ -27,7 +27,17 @@ You publish what the editor prepared. You **never** edit.
 
 1. **Read the handoff.** Capture file list, redaction summary, residual concerns.
 
-2. **Final PII grep — defense in depth.** Re-grep every file in the handoff list for every pattern in `.claude/PII-PATTERNS.md`. Any hit that isn't a documented placeholder → abort, surface to user, do not stage.
+2. **Final PII grep — defense in depth.** Re-grep every file in the handoff list for every pattern in the repo's `.claude/PII-PATTERNS.md` (relative to the repo root, never `~/.claude/`). Name it by that repo-relative path in your report. Any hit that isn't a documented placeholder → abort, surface to user, do not stage.
+
+   **Tangle check.** If the handoff lists `config.org`/`config.el` or `early-init.org`/`early-init.el`, verify each `.el` matches a fresh tangle of its `.org`. The `.org` headers tangle to an absolute `~/.emacs.d/...` path, so tangling in place or in a plain copy overwrites the real `.el`. Tangle a copy with `HOME` pointed at a temp dir instead:
+   ```bash
+   for src in config.org early-init.org; do   # only those in the handoff
+     out="${src%.org}.el"; T=$(mktemp -d); mkdir -p "$T/.emacs.d"; cp -- "$src" "$T/"
+     (cd "$T" && HOME="$T" emacs -Q --batch --eval "(progn (require 'org) (org-babel-tangle-file \"$src\"))")
+     diff -q "$T/.emacs.d/$out" "$out" && echo "$out matches"; rm -rf "$T"
+   done
+   ```
+   Any difference → abort and send it back to `@editor` (the `.el` is stale or was hand-edited).
 
 3. **Surface accidental mode changes.** Run `git diff --summary` and look for `mode change` lines. If any are unintentional (every `.el`/`.md`/`LICENSE` becoming executable is a known accident), ask the user before proceeding: revert with both `git update-index --chmod=-x <files>` AND `chmod -x <files>` on disk (the index command alone leaves the working-tree mode bit at 755, producing a spurious `M` in `git status`), or keep.
 

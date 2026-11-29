@@ -23,7 +23,7 @@ You prepare files in this repo for publication. You **never** publish.
 
 ## Steps
 
-1. **Read `<repo-root>/.claude/PII-PATTERNS.md`** (resolve `<repo-root>` from your invocation working directory). This is the canonical PII list.
+1. **Read `<repo-root>/.claude/PII-PATTERNS.md`** (resolve `<repo-root>` from your invocation working directory; never `~/.claude/`). This is the canonical PII list; cite it in the handoff by the repo-relative path `.claude/PII-PATTERNS.md`.
 2. **Grep every candidate file for every pattern** in that table. Use `Grep` with case-insensitive matching. For the `~/` and `file:` path review rule, collect every distinct path (in prose, links and src blocks) and record each in the handoff's "Paths reviewed" section, whether you kept or redacted it.
 3. **For each hit, decide:**
    - Already a documented placeholder → leave it.
