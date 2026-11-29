@@ -3635,41 +3635,52 @@ saving to the file itself without creating backup files.
   (add-hook 'after-save-hook
             #'executable-make-buffer-file-executable-if-script-p)
 
-  (defun my-rename-current-buffer-file ()
-    "Rename current buffer and file it is visiting."
-    (interactive)
-    (let ((name (buffer-name))
-          (filename (buffer-file-name)))
-      (if (not (and filename (file-exists-p filename)))
-          (error "Buffer '%s' is not visiting a file!" name)
-        (let ((new-name (read-file-name "New name: " filename)))
-          (if (get-buffer new-name)
-              (error "A buffer named '%s' already exists!" new-name)
-            (rename-file filename new-name 1)
-            (rename-buffer new-name)
-            (set-visited-file-name new-name)
-            (set-buffer-modified-p nil)
-            (message "File '%s' successfully renamed to '%s'"
-                     name (file-name-nondirectory new-name)))))))
+  (defun my-rename-current-buffer-file (new-name)
+    "Rename the current buffer's file to NEW-NAME and keep visiting it.
+If NEW-NAME is a directory, move the file there.  Unsaved edits stay
+unsaved, and an existing file at NEW-NAME is never overwritten."
+    (interactive
+     (let ((file (buffer-file-name)))
+       (unless (and file (file-exists-p file))
+         (user-error "Buffer is not visiting a saved file"))
+       (list (read-file-name "Rename to: " nil nil nil
+                             (file-name-nondirectory file)))))
+    (let ((old (buffer-file-name)))
+      (rename-visited-file new-name)
+      (message "Renamed %s to %s"
+               (file-name-nondirectory old)
+               (abbreviate-file-name (buffer-file-name)))))
 
   (defun my-delete-current-buffer-file ()
-    "Remove file connected to current buffer and kill buffer."
+    "Delete the current buffer's file and kill the buffer.
+The file goes to the trash when `delete-by-moving-to-trash' is non-nil."
     (interactive)
-    (let ((filename (buffer-file-name))
-          (buffer (current-buffer)))
-      (if (not (and filename (file-exists-p filename)))
-          (kill-buffer)
-        (when (yes-or-no-p "Are you sure you want to remove this file? ")
-          (delete-file filename)
-          (kill-buffer buffer)
-          (message "File '%s' successfully removed" filename)))))
+    (let ((file (buffer-file-name)))
+      (cond
+       ((not file) (user-error "Buffer is not visiting a file"))
+       ((not (file-exists-p file))
+        (when (yes-or-no-p (format "%s was never saved; kill buffer? "
+                                   (abbreviate-file-name file)))
+          (set-buffer-modified-p nil)
+          (kill-buffer)))
+       ((yes-or-no-p (format "%s %s? "
+                             (if delete-by-moving-to-trash "Trash" "Delete")
+                             (abbreviate-file-name file)))
+        (delete-file file t)
+        (set-buffer-modified-p nil)
+        (kill-buffer)
+        (message "%s %s"
+                 (if delete-by-moving-to-trash "Trashed" "Deleted")
+                 (abbreviate-file-name file))))))
 
   (defun my-reopen-file-as-root ()
-    "Reopen current file as root via TRAMP."
+    "Reopen the current file, or Dired directory, as root via TRAMP.
+Keeps point and works for remote files too (built-in
+`tramp-revert-buffer-with-sudo')."
     (interactive)
-    (when buffer-file-name
-      (find-alternate-file
-       (concat "/sudo:root@localhost:" buffer-file-name))))
+    (unless (or (buffer-file-name) (derived-mode-p 'dired-mode))
+      (user-error "Buffer is not visiting a file or directory"))
+    (tramp-revert-buffer-with-sudo))
 
   (defun my-set-file-executable ()
     "Make the current buffer's file executable, like `chmod +x'."
