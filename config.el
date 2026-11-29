@@ -2407,12 +2407,15 @@ With argument ARG, do this that many times."
        (concat "/sudo:root@localhost:" buffer-file-name))))
 
   (defun my-set-file-executable ()
-    "Add executable permissions on current file."
+    "Make the current buffer's file executable, like `chmod +x'."
     (interactive)
-    (when (buffer-file-name)
-      (set-file-modes buffer-file-name
-                      (logior (file-modes buffer-file-name) #o100))
-      (message "Made %s executable" buffer-file-name))))
+    (let ((file (buffer-file-name)))
+      (cond ((not file) (user-error "Buffer is not visiting a file"))
+            ((not (file-exists-p file)) (user-error "Save %s first" file)))
+      (let ((modes (file-modes file)))
+        ;; add x wherever r is set (u/g/o), matching chmod +x under a normal umask
+        (set-file-modes file (logior modes (ash (logand modes #o444) -2))))
+      (message "Made %s executable" file))))
 
 (use-package compile
   :straight (:type built-in)
