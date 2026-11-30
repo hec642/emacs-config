@@ -1,6 +1,6 @@
 ;;; config.el --- configuration file -*- lexical-binding: t; -*-
 ;; -------------------------------------------------------------------- Time stamp
-;; Time-stamp: "Last changed on 20261028T2125"
+;; Time-stamp: "Last changed on 20261130T0926"
 ;;; ------------------------------------------------------------------- Commentary:
 ;; My code snippets come mainly from the web. I evaluate snippets. Those that work
 ;; I add to my config.org file. This file is tangled to produce my configuration
@@ -2610,6 +2610,56 @@ Cycles between: all lower, Init Caps, ALL CAPS."
         (insert "------\n"))))
   :bind ("C-c f s" . my-fill-paragraph-and-separate))
 
+(defun number-paragraphs (&optional start beg end)
+  "Number or renumber the paragraphs from point to the end of the buffer.
+Each paragraph gets a \"N. \" prefix before its first non-blank
+character; an existing \"N. \" prefix is replaced, not duplicated.
+
+Numbering starts at 1, unless the first paragraph is already
+numbered, in which case its number is kept and the following
+paragraphs continue from it.  A numeric prefix argument START
+forces the first number.
+
+With an active region, number only the paragraphs in the region.
+From Lisp, BEG and END bound the paragraphs to number; they
+default to point and the end of the accessible buffer.
+
+Paragraphs are blocks separated by blank lines in every major mode
+\(the mode's own `paragraph-start' is ignored, so e.g. Org list
+items do not split or merge paragraphs).  Returns the last number
+used, or nil if there was nothing to number."
+  (interactive
+   (list (and current-prefix-arg (prefix-numeric-value current-prefix-arg))
+         (and (use-region-p) (region-beginning))
+         (and (use-region-p) (region-end))))
+  (barf-if-buffer-read-only)
+  (let ((paragraph-start "\f\\|[ \t]*$")
+        (paragraph-separate "[ \t\f]*$")
+        (end (copy-marker (or end (point-max))))
+        (num-re "\\([0-9]+\\)\\. ")
+        (n nil))
+    (unwind-protect
+        (save-excursion
+          (goto-char (or beg (point)))
+          ;; Inside a paragraph's text: back up to that paragraph's start.
+          (unless (save-excursion (beginning-of-line)
+                                  (looking-at-p paragraph-separate))
+            (end-of-line)
+            (backward-paragraph))
+          (while (progn (skip-chars-forward " \t\r\n\f" end)
+                        (< (point) end))
+            (let ((numbered (looking-at num-re)))
+              (setq n (cond (n (1+ n))
+                            (start start)
+                            (numbered (string-to-number (match-string 1)))
+                            (t 1)))
+              (if numbered
+                  (replace-match (number-to-string n) t t nil 1)
+                (insert (format "%d. " n))))
+            (forward-paragraph)))
+      (set-marker end nil))
+    n))
+
 (use-package emacs
   :straight (:type built-in)
   :init
@@ -4040,6 +4090,7 @@ TITLE defaults to the filename, LEVEL to one below current heading."
       (if vterm-window
           (if (eq (get-buffer-window (current-buffer)) vterm-window)
               (kill-buffer (current-buffer))
+
             (select-window vterm-window))
         (vterm-other-window "vterm-subterminal"))))
 

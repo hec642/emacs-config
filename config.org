@@ -12,7 +12,7 @@
 #+begin_src emacs-lisp
 ;;; config.el --- configuration file -*- lexical-binding: t; -*-
 ;; -------------------------------------------------------------------- Time stamp
-;; Time-stamp: "Last changed on 20261028T2125"
+;; Time-stamp: "Last changed on 20261130T0926"
 ;;; ------------------------------------------------------------------- Commentary:
 ;; My code snippets come mainly from the web. I evaluate snippets. Those that work
 ;; I add to my config.org file. This file is tangled to produce my configuration
@@ -4017,6 +4017,147 @@ Cycles between: all lower, Init Caps, ALL CAPS."
   :bind ("C-c f s" . my-fill-paragraph-and-separate))
 #+end_src
 
+*** Number paragraphs
+
+#+begin_src emacs-lisp
+(defun number-paragraphs (&optional start beg end)
+  "Number or renumber the paragraphs from point to the end of the buffer.
+Each paragraph gets a \"N. \" prefix before its first non-blank
+character; an existing \"N. \" prefix is replaced, not duplicated.
+
+Numbering starts at 1, unless the first paragraph is already
+numbered, in which case its number is kept and the following
+paragraphs continue from it.  A numeric prefix argument START
+forces the first number.
+
+With an active region, number only the paragraphs in the region.
+From Lisp, BEG and END bound the paragraphs to number; they
+default to point and the end of the accessible buffer.
+
+Paragraphs are blocks separated by blank lines in every major mode
+\(the mode's own `paragraph-start' is ignored, so e.g. Org list
+items do not split or merge paragraphs).  Returns the last number
+used, or nil if there was nothing to number."
+  (interactive
+   (list (and current-prefix-arg (prefix-numeric-value current-prefix-arg))
+         (and (use-region-p) (region-beginning))
+         (and (use-region-p) (region-end))))
+  (barf-if-buffer-read-only)
+  (let ((paragraph-start "\f\\|[ \t]*$")
+        (paragraph-separate "[ \t\f]*$")
+        (end (copy-marker (or end (point-max))))
+        (num-re "\\([0-9]+\\)\\. ")
+        (n nil))
+    (unwind-protect
+        (save-excursion
+          (goto-char (or beg (point)))
+          ;; Inside a paragraph's text: back up to that paragraph's start.
+          (unless (save-excursion (beginning-of-line)
+                                  (looking-at-p paragraph-separate))
+            (end-of-line)
+            (backward-paragraph))
+          (while (progn (skip-chars-forward " \t\r\n\f" end)
+                        (< (point) end))
+            (let ((numbered (looking-at num-re)))
+              (setq n (cond (n (1+ n))
+                            (start start)
+                            (numbered (string-to-number (match-string 1)))
+                            (t 1)))
+              (if numbered
+                  (replace-match (number-to-string n) t t nil 1)
+                (insert (format "%d. " n))))
+            (forward-paragraph)))
+      (set-marker end nil))
+    n))
+#+end_src
+
+- Tests (not tangled). Evaluate the block above and this one with =C-c C-c=,
+then =M-x ert RET ^number-paragraphs RET=.
+
+#+begin_src emacs-lisp :tangle no
+(defun number-paragraphs--test (text &optional pos &rest args)
+  "Insert TEXT, go to POS (default 1), run `number-paragraphs' with ARGS.
+Return the resulting buffer string."
+  (with-temp-buffer
+    (insert text)
+    (goto-char (or pos (point-min)))
+    (apply #'number-paragraphs args)
+    (buffer-string)))
+
+(ert-deftest number-paragraphs-test-basic ()
+  (should (equal (number-paragraphs--test "a\nb\n\n   c\n\nd\n")
+                 "1. a\nb\n\n   2. c\n\n3. d\n")))
+
+(ert-deftest number-paragraphs-test-trailing-blank-lines ()
+  ;; Old version numbered the last paragraph twice ("3. b").
+  (should (equal (number-paragraphs--test "a\n\nb\n\n\n")
+                 "1. a\n\n2. b\n\n\n")))
+
+(ert-deftest number-paragraphs-test-only-real-numbers-replaced ()
+  ;; Old regex "\. " matched any char, eating text like "1x ".
+  (should (equal (number-paragraphs--test "a\n\n1x b\n\n3.5 c\n")
+                 "1. a\n\n2. 1x b\n\n3. 3.5 c\n")))
+
+(ert-deftest number-paragraphs-test-idempotent ()
+  (let ((once (number-paragraphs--test "a\n\nb\n\nc\n")))
+    (should (equal (number-paragraphs--test once) once))))
+
+(ert-deftest number-paragraphs-test-continue-from-first ()
+  (should (equal (number-paragraphs--test "7. a\n\n2. b\n\nc\n")
+                 "7. a\n\n8. b\n\n9. c\n")))
+
+(ert-deftest number-paragraphs-test-start-arg ()
+  (should (equal (number-paragraphs--test "7. a\n\nb\n" nil 10)
+                 "10. a\n\n11. b\n")))
+
+(ert-deftest number-paragraphs-test-point-mid-paragraph ()
+  (should (equal (number-paragraphs--test "a\n\nbb\ncc\n\nd\n" 6)
+                 "a\n\n1. bb\ncc\n\n2. d\n")))
+
+(ert-deftest number-paragraphs-test-point-on-blank-line ()
+  (should (equal (number-paragraphs--test "a\n\nb\n\nc\n" 3)
+                 "a\n\n1. b\n\n2. c\n")))
+
+(ert-deftest number-paragraphs-test-region ()
+  (should (equal (number-paragraphs--test "a\n\nb\n\nc\n\nd\n" nil nil 4 8)
+                 "a\n\n1. b\n\n2. c\n\nd\n")))
+
+(ert-deftest number-paragraphs-test-empty ()
+  (should (equal (number-paragraphs--test "\n\n  \n") "\n\n  \n")))
+
+(ert-deftest number-paragraphs-test-narrowed-section ()
+  (with-temp-buffer
+    (insert "Emacs is the extensible display editor.
+
+   2. If you are reading this in Emacs, type h.
+
+   5. For information on extending Emacs, see elisp.
+
+   6. This is the GNU Emacs Manual.
+")
+    (goto-char (point-min))
+    (search-forward "If")
+    (narrow-to-region (line-beginning-position) (point-max))
+    (back-to-indentation)
+    (number-paragraphs)
+    (widen)
+    (goto-char (point-min))
+    (should (looking-at "Emacs is"))
+    (should (search-forward "   2. If" nil t))
+    (should (search-forward "   3. For" nil t))
+    (should (search-forward "   4. This" nil t))))
+
+(ert-deftest number-paragraphs-test-org-mode ()
+  ;; Org's paragraph-start treats "2. " as a list item; must not skip "d".
+  (require 'org)
+  (with-temp-buffer
+    (org-mode)
+    (insert "a\nb\n\n   c\n\nd\n")
+    (goto-char (point-min))
+    (number-paragraphs)
+    (should (equal (buffer-string) "1. a\nb\n\n   2. c\n\n3. d\n"))))
+#+end_src
+
 *** Read, word completion, indent
 :PROPERTIES:
 :ID:       3e7e707a-8cd8-4cc2-9cde-c1b9f8fd53da
@@ -5781,8 +5922,8 @@ The year part:
 - How to make-frame in window system wayland?
 - How to choose models
   -- Simple tasks like summarizing, translation, or generating commit messages: GPT-5
-  -- Coding: Claude Sonnet 4 or VS Code with Copilot
-  -- Studying or context-heavy tasks: Gemini 2.5 Pro
+  -- Coding: Claude Sonnet 5 or VS Code with Copilot
+  -- Studying or context-heavy tasks: Gemini Pro
 
 #+begin_src emacs-lisp
 (use-package gptel
@@ -6050,6 +6191,7 @@ The year part:
       (if vterm-window
           (if (eq (get-buffer-window (current-buffer)) vterm-window)
               (kill-buffer (current-buffer))
+
             (select-window vterm-window))
         (vterm-other-window "vterm-subterminal"))))
 
