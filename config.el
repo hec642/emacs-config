@@ -2660,6 +2660,39 @@ used, or nil if there was nothing to number."
       (set-marker end nil))
     n))
 
+(defun my-unfill-paragraphs (&optional beg end)
+  "Join the lines of each paragraph into one line, keeping blank lines.
+A line break is replaced by a single space when the lines on both
+sides of it contain text; whitespace around the break is dropped.
+Blank or whitespace-only lines between paragraphs are left alone.
+
+With an active region, act on the region; otherwise on the whole
+accessible buffer.  From Lisp, BEG and END bound the text; they
+default to the start and end of the accessible buffer.  Returns the
+number of line breaks removed."
+  (interactive
+   (if (use-region-p)
+       (list (region-beginning) (region-end))
+     (list (point-min) (point-max))))
+  (barf-if-buffer-read-only)
+  (let ((end (copy-marker (or end (point-max))))
+        (count 0))
+    (unwind-protect
+        (save-excursion
+          (goto-char (or beg (point-min)))
+          ;; A non-blank char, the break (with surrounding spaces/tabs)
+          ;; in group 1, then a non-blank char on the next line.
+          (while (re-search-forward
+                  "[^ \t\n]\\([ \t]*\n[ \t]*\\)[^ \t\n]" end t)
+            (replace-match " " t t nil 1)
+            (setq count (1+ count))
+            ;; Step back so the last char can start the next match.
+            (backward-char 1)))
+      (set-marker end nil))
+    (when (called-interactively-p 'interactive)
+      (message "Joined %d line break%s" count (if (= count 1) "" "s")))
+    count))
+
 (use-package emacs
   :straight (:type built-in)
   :init

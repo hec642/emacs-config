@@ -4158,6 +4158,96 @@ Return the resulting buffer string."
     (should (equal (buffer-string) "1. a\nb\n\n   2. c\n\n3. d\n"))))
 #+end_src
 
+*** Unfill paragraphs
+
+- =M-x my-unfill-paragraphs= joins the lines of each paragraph into one line
+  and keeps the blank lines between paragraphs.  Acts on the active region,
+  or on the whole buffer when no region is active.
+- Why the interactive =C-M-%= recipe also eats blank lines: in the minibuffer
+  =\n= is not a newline, so =[^\n]= means "neither =\= nor =n=", and that
+  class matches a newline too.  Inside brackets a newline must also be typed
+  with =C-q C-j=.
+
+#+begin_src emacs-lisp
+(defun my-unfill-paragraphs (&optional beg end)
+  "Join the lines of each paragraph into one line, keeping blank lines.
+A line break is replaced by a single space when the lines on both
+sides of it contain text; whitespace around the break is dropped.
+Blank or whitespace-only lines between paragraphs are left alone.
+
+With an active region, act on the region; otherwise on the whole
+accessible buffer.  From Lisp, BEG and END bound the text; they
+default to the start and end of the accessible buffer.  Returns the
+number of line breaks removed."
+  (interactive
+   (if (use-region-p)
+       (list (region-beginning) (region-end))
+     (list (point-min) (point-max))))
+  (barf-if-buffer-read-only)
+  (let ((end (copy-marker (or end (point-max))))
+        (count 0))
+    (unwind-protect
+        (save-excursion
+          (goto-char (or beg (point-min)))
+          ;; A non-blank char, the break (with surrounding spaces/tabs)
+          ;; in group 1, then a non-blank char on the next line.
+          (while (re-search-forward
+                  "[^ \t\n]\\([ \t]*\n[ \t]*\\)[^ \t\n]" end t)
+            (replace-match " " t t nil 1)
+            (setq count (1+ count))
+            ;; Step back so the last char can start the next match.
+            (backward-char 1)))
+      (set-marker end nil))
+    (when (called-interactively-p 'interactive)
+      (message "Joined %d line break%s" count (if (= count 1) "" "s")))
+    count))
+#+end_src
+
+- Tests (not tangled). Evaluate the block above and this one with =C-c C-c=,
+then =M-x ert RET ^my-unfill-paragraphs RET=.
+
+#+begin_src emacs-lisp :tangle no
+(defun my-unfill-paragraphs--test (text &rest args)
+  "Insert TEXT, run `my-unfill-paragraphs' with ARGS, return the buffer string."
+  (with-temp-buffer
+    (insert text)
+    (apply #'my-unfill-paragraphs args)
+    (buffer-string)))
+
+(ert-deftest my-unfill-paragraphs-test-basic ()
+  (should (equal (my-unfill-paragraphs--test "a\nb\nc\n\nd\ne\n")
+                 "a b c\n\nd e\n")))
+
+(ert-deftest my-unfill-paragraphs-test-keeps-several-blank-lines ()
+  (should (equal (my-unfill-paragraphs--test "a\nb\n\n\n\nc\nd")
+                 "a b\n\n\n\nc d")))
+
+(ert-deftest my-unfill-paragraphs-test-whitespace-only-separator ()
+  (should (equal (my-unfill-paragraphs--test "a\nb\n  \t\nc\nd\n")
+                 "a b\n  \t\nc d\n")))
+
+(ert-deftest my-unfill-paragraphs-test-collapses-edge-whitespace ()
+  (should (equal (my-unfill-paragraphs--test "one  \n   two\n\tthree\n")
+                 "one two three\n")))
+
+(ert-deftest my-unfill-paragraphs-test-single-char-lines ()
+  (should (equal (my-unfill-paragraphs--test "a\nb\nc\nd\n") "a b c d\n")))
+
+(ert-deftest my-unfill-paragraphs-test-region ()
+  ;; Only the second paragraph (region 6..11) is joined.
+  (should (equal (my-unfill-paragraphs--test "a\nb\n\nc\nd\n\ne\nf\n" 6 11)
+                 "a\nb\n\nc d\n\ne\nf\n")))
+
+(ert-deftest my-unfill-paragraphs-test-idempotent ()
+  (let ((once (my-unfill-paragraphs--test "a\nb\n\nc\nd\n")))
+    (should (equal (my-unfill-paragraphs--test once) once))))
+
+(ert-deftest my-unfill-paragraphs-test-count ()
+  (with-temp-buffer
+    (insert "a\nb\nc\n\nd\ne\n")
+    (should (= (my-unfill-paragraphs) 3))))
+#+end_src
+
 *** Read, word completion, indent
 :PROPERTIES:
 :ID:       3e7e707a-8cd8-4cc2-9cde-c1b9f8fd53da
